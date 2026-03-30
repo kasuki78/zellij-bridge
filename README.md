@@ -11,6 +11,7 @@ Agent-friendly CLI for controlling Zellij panes with stable pane-target resoluti
 - `send-line` to write text and press Enter
 - `enter` to send Enter to a pane
 - `run` to open a named Zellij pane and start a command
+- `relay` to forward `TO_CLAUDE:` and `TO_CODEX:` messages between two panes
 - `wait-output` to block until pane output matches `--contains` or `--regex`
 
 ## Pane Targets
@@ -22,6 +23,24 @@ A `<pane-target>` can be:
 - a pane name such as `logs` or `server`
 
 If a pane name matches multiple panes, the command fails with an ambiguity error instead of guessing.
+
+## Relay Protocol
+
+The relay command watches for explicit protocol markers in cumulative pane output:
+
+- `TO_CLAUDE: <message>` forwards the message from Codex to Claude
+- `TO_CODEX: <message>` forwards the message from Claude to Codex
+- `END_CONVO` stops the relay loop once it appears after the latest relay message
+
+Typical relay flow:
+
+```bash
+zellij-bridge relay \
+  --codex-pane terminal_1 \
+  --claude-pane terminal_2 \
+  --max-rounds 6 \
+  --poll-interval-ms 500
+```
 
 ## Guard Model
 
@@ -47,12 +66,14 @@ zellij-bridge send <pane-target> -- <text>
 zellij-bridge send-line <pane-target> -- <text>
 zellij-bridge enter <pane-target>
 zellij-bridge run [--name <name>] -- <command...>
+zellij-bridge relay --codex-pane <pane-target> --claude-pane <pane-target> [--max-rounds <n>] [--poll-interval-ms <n>]
 ```
 
 Global options:
 
 - `--session <name>` to target a specific Zellij session
 - `--json` to emit stable JSON responses for automation
+- `relay` defaults to `--max-rounds 6` and `--poll-interval-ms 500`
 
 `wait-output` options:
 

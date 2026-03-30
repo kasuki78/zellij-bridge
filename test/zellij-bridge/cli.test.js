@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { parseArgv, formatHelp } = require('../../lib/zellij-bridge/cli');
+const { parseArgv, formatHelp, runCli } = require('../../lib/zellij-bridge/cli');
 
 test('parseArgv parses the list command', () => {
   assert.deepEqual(parseArgv(['list']), {
@@ -39,9 +39,47 @@ test('parseArgv parses run command with optional name', () => {
   });
 });
 
+test('parseArgv parses relay command with defaults and options', () => {
+  assert.deepEqual(parseArgv(['relay', '--codex-pane', 'terminal_1', '--claude-pane', 'terminal_2']), {
+    command: 'relay',
+    args: {
+      codexPane: 'terminal_1',
+      claudePane: 'terminal_2',
+      maxRounds: 6,
+      pollIntervalMs: 500,
+    },
+    options: { json: false, session: null },
+  });
+
+  assert.deepEqual(
+    parseArgv([
+      'relay',
+      '--claude-pane',
+      'claude',
+      '--max-rounds',
+      '3',
+      '--poll-interval-ms',
+      '0',
+      '--codex-pane',
+      'codex',
+    ]),
+    {
+      command: 'relay',
+      args: {
+        codexPane: 'codex',
+        claudePane: 'claude',
+        maxRounds: 3,
+        pollIntervalMs: 0,
+      },
+      options: { json: false, session: null },
+    }
+  );
+});
+
 test('formatHelp describes available commands', () => {
   assert.match(formatHelp(), /zellij-bridge list/);
   assert.match(formatHelp(), /zellij-bridge run/);
+  assert.match(formatHelp(), /zellij-bridge relay --codex-pane <pane-target> --claude-pane <pane-target>/);
   assert.match(formatHelp(), /zellij-bridge resolve <pane-target>/);
   assert.match(formatHelp(), /zellij-bridge read <pane-target>/);
   assert.match(formatHelp(), /zellij-bridge send-line <pane-target> -- <text>/);
@@ -78,6 +116,28 @@ test('parseArgv parses wait-output command', () => {
       options: { json: false, session: null },
     }
   );
+});
+
+test('parseArgv rejects invalid relay numeric options and missing pane flags', () => {
+  assert.throws(
+    () => parseArgv(['relay', '--codex-pane', 'codex', '--claude-pane', 'claude', '--max-rounds', '0']),
+    /--max-rounds must be a positive integer/
+  );
+  assert.throws(
+    () =>
+      parseArgv([
+        'relay',
+        '--codex-pane',
+        'codex',
+        '--claude-pane',
+        'claude',
+        '--poll-interval-ms',
+        '-1',
+      ]),
+    /--poll-interval-ms must be a non-negative integer/
+  );
+  assert.throws(() => parseArgv(['relay', '--claude-pane', 'claude']), /relay requires --codex-pane <pane-target>/);
+  assert.throws(() => parseArgv(['relay', '--codex-pane', 'codex']), /relay requires --claude-pane <pane-target>/);
 });
 
 test('parseArgv rejects invalid wait-output numeric options', () => {
@@ -127,5 +187,106 @@ test('parseArgv supports wait-output regex before attempts option ordering', () 
     command: 'wait-output',
     args: { target: 'logs', contains: null, regex: 'ready', attempts: 5, intervalMs: null },
     options: { json: false, session: null },
+  });
+});
+
+test('runCli emits relay results as pretty JSON without --json', async () => {
+  const readState = {
+    terminal_1: 'TO_CLAUDE: summarize the failing test',
+    terminal_2: '',
+  };
+  const readPanes = new Set();
+  const calls = [];
+
+  const output = await runCli(
+    ['relay', '--codex-pane', 'terminal_1', '--claude-pane', 'terminal_2', '--max-rounds', '1', '--poll-interval-ms', '0'],
+    {
+      runZellij: async (args) => {
+        calls.push(args);
+        if (args[0] === 'action' && args[1] === 'dump-screen') {
+          const paneIndex = args.indexOf('--pane-id');
+          return readState[args[paneIndex + 1]] ?? '';
+        }
+        return '';
+      },
+      guardStore: {
+        markRead: (paneId) => {
+          readPanes.add(paneId);
+        },
+        requireRead: (paneId) => {
+          assert.ok(readPanes.has(paneId), `expected ${paneId} to be marked read`);
+        },
+      },
+      sleep: async () => {},
+    }
+  );
+
+  assert.deepEqual(JSON.parse(output), {
+    stopReason: 'max-rounds',
+    rounds: 1,
+    activeSpeaker: 'claude',
+    seenMessages: [
+      {
+        speaker: 'codex',
+        target: 'claude',
+        body: 'summarize the failing test',
+        dedupeKey: 'codex:TO_CLAUDE: summarize the failing test',
+        occurrence: 1,
+      },
+    ],
+  });
+  assert.deepEqual(calls, [
+    ['action', 'dump-screen', '--full', '--pane-id', 'terminal_1'],
+    ['action', 'dump-screen', '--full', '--pane-id', 'terminal_2'],
+    ['action', 'write-chars', '--pane-id', 'terminal_2', '[From Codex]\nsummarize the failing test'],
+    ['action', 'send-keys', '--pane-id', 'terminal_2', 'Enter'],
+  ]);
+});
+
+test('runCli emits stable json for relay when requested', async () => {
+  const readState = {
+    terminal_1: 'TO_CLAUDE: summarize the failing test',
+    terminal_2: '',
+  };
+  const readPanes = new Set();
+
+  const output = await runCli(
+    ['--json', 'relay', '--codex-pane', 'terminal_1', '--claude-pane', 'terminal_2', '--max-rounds', '1', '--poll-interval-ms', '0'],
+    {
+      runZellij: async (args) => {
+        if (args[0] === 'action' && args[1] === 'dump-screen') {
+          const paneIndex = args.indexOf('--pane-id');
+          return readState[args[paneIndex + 1]] ?? '';
+        }
+        return '';
+      },
+      guardStore: {
+        markRead: (paneId) => {
+          readPanes.add(paneId);
+        },
+        requireRead: (paneId) => {
+          assert.ok(readPanes.has(paneId), `expected ${paneId} to be marked read`);
+        },
+      },
+      sleep: async () => {},
+    }
+  );
+
+  assert.deepEqual(JSON.parse(output), {
+    ok: true,
+    command: 'relay',
+    session: null,
+    stopReason: 'max-rounds',
+    rounds: 1,
+    activeSpeaker: 'claude',
+    seenMessages: [
+      {
+        speaker: 'codex',
+        target: 'claude',
+        body: 'summarize the failing test',
+        dedupeKey: 'codex:TO_CLAUDE: summarize the failing test',
+        occurrence: 1,
+      },
+    ],
   });
 });
