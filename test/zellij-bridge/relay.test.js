@@ -44,6 +44,35 @@ test('relay forwards Codex messages to Claude and flips the turn', async () => {
   ]);
 });
 
+test('relay stops before sending when the inactive side has a fresh END_CONVO', async () => {
+  const state = {
+    codex: 'TO_CLAUDE: do not send this',
+    claude: 'END_CONVO',
+  };
+  const sent = [];
+
+  const relay = createRelay({
+    readPane: async (speaker) => state[speaker],
+    sendToPane: async (speaker, text) => {
+      sent.push({ speaker, text });
+    },
+    sleep: async () => {},
+  });
+
+  const result = await relay.run({
+    codexPane: 'codex',
+    claudePane: 'claude',
+    maxRounds: 1,
+    pollIntervalMs: 0,
+  });
+
+  assert.deepEqual(sent, []);
+  assert.equal(result.stopReason, 'end-convo');
+  assert.equal(result.rounds, 0);
+  assert.equal(result.activeSpeaker, 'codex');
+  assert.deepEqual(result.seenMessages, []);
+});
+
 test('relay keeps a stale END_CONVO from killing the next active turn after handoff', async () => {
   const state = {
     codex: 'TO_CLAUDE: summarize the failing test',
@@ -167,6 +196,65 @@ test('relay keeps dedupe stable when surrounding text shifts but the same occurr
   assert.deepEqual(result.seenMessages, [
     seen('codex', 'claude', 'ask Claude for edge cases', 'codex:TO_CLAUDE: ask Claude for edge cases', 1),
     seen('claude', 'codex', 'add a timeout test', 'claude:TO_CODEX: add a timeout test', 1),
+  ]);
+});
+
+test('relay forwards a second identical relay line exactly once as occurrence 2', async () => {
+  const state = {
+    codex: 'TO_CLAUDE: ask Claude for edge cases',
+    claude: '',
+  };
+  const sent = [];
+
+  const relay = createRelay({
+    readPane: async (speaker) => state[speaker],
+    sendToPane: async (speaker, text) => {
+      sent.push({ speaker, text });
+      if (speaker === 'claude' && sent.length === 1) {
+        state.claude = 'TO_CODEX: add a timeout test';
+      }
+      if (speaker === 'codex' && sent.length === 2) {
+        state.codex = [
+          'header',
+          'TO_CLAUDE: ask Claude for edge cases',
+          'TO_CLAUDE: ask Claude for edge cases',
+        ].join('\n');
+      }
+    },
+    sleep: async () => {},
+  });
+
+  const result = await relay.run({
+    codexPane: 'codex',
+    claudePane: 'claude',
+    maxRounds: 3,
+    pollIntervalMs: 0,
+  });
+
+  assert.deepEqual(sent, [
+    { speaker: 'claude', text: '[From Codex]\nask Claude for edge cases' },
+    { speaker: 'codex', text: '[From Claude]\nadd a timeout test' },
+    { speaker: 'claude', text: '[From Codex]\nask Claude for edge cases' },
+  ]);
+  assert.equal(result.stopReason, 'max-rounds');
+  assert.equal(result.rounds, 3);
+  assert.equal(result.activeSpeaker, 'claude');
+  assert.deepEqual(result.seenMessages, [
+    seen(
+      'codex',
+      'claude',
+      'ask Claude for edge cases',
+      'codex:TO_CLAUDE: ask Claude for edge cases',
+      1
+    ),
+    seen('claude', 'codex', 'add a timeout test', 'claude:TO_CODEX: add a timeout test', 1),
+    seen(
+      'codex',
+      'claude',
+      'ask Claude for edge cases',
+      'codex:TO_CLAUDE: ask Claude for edge cases',
+      2
+    ),
   ]);
 });
 
