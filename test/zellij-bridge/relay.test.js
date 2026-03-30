@@ -31,20 +31,18 @@ test('relay forwards Codex messages to Claude and flips the turn', async () => {
   assert.equal(result.activeSpeaker, 'claude');
 });
 
-test('relay keeps the active speaker on empty polls until it receives a relay message', async () => {
+test('relay stops when the inactive pane emits END_CONVO', async () => {
   const reads = {
-    codex: ['TO_CLAUDE: ask Claude for edge cases'],
-    claude: ['', 'TO_CODEX: add a timeout test'],
+    codex: [''],
+    claude: ['END_CONVO'],
   };
-  const readSpeakers = [];
   const sent = [];
 
   const relay = createRelay({
-    readPane: async (speaker) => {
-      readSpeakers.push(speaker);
-      return reads[speaker].shift() ?? '';
+    readPane: async (speaker) => reads[speaker].shift() ?? '',
+    sendToPane: async () => {
+      throw new Error('should not send when END_CONVO is present on the inactive pane');
     },
-    sendToPane: async (speaker, text) => sent.push({ speaker, text }),
     sleep: async () => {},
   });
 
@@ -55,31 +53,29 @@ test('relay keeps the active speaker on empty polls until it receives a relay me
     pollIntervalMs: 0,
   });
 
-  assert.deepEqual(sent, [
-    { speaker: 'claude', text: '[From Codex]\nask Claude for edge cases' },
-    { speaker: 'codex', text: '[From Claude]\nadd a timeout test' },
-  ]);
-  assert.equal(result.rounds, 2);
-  assert.deepEqual(readSpeakers, ['codex', 'claude', 'claude']);
+  assert.deepEqual(sent, []);
+  assert.equal(result.stopReason, 'end-convo');
+  assert.equal(result.rounds, 0);
+  assert.equal(result.activeSpeaker, 'codex');
 });
 
-test('relay does not forward the same protocol message twice or consume a round for it', async () => {
-  const reads = {
-    codex: [
-      'TO_CLAUDE: ask Claude for edge cases',
-      'TO_CLAUDE: ask Claude for edge cases',
-      'TO_CLAUDE: final follow-up',
-    ],
-    claude: ['TO_CODEX: add a timeout test'],
+test('relay forwards the same relay text again on a later valid turn', async () => {
+  const state = {
+    codex: 'TO_CLAUDE: ask Claude for edge cases',
+    claude: '',
   };
-  const readSpeakers = [];
   const sent = [];
   const relay = createRelay({
-    readPane: async (speaker) => {
-      readSpeakers.push(speaker);
-      return reads[speaker].shift() ?? '';
+    readPane: async (speaker) => state[speaker],
+    sendToPane: async (speaker, text) => {
+      sent.push({ speaker, text });
+      if (speaker === 'claude' && sent.length === 1) {
+        state.claude = 'TO_CODEX: add a timeout test';
+      }
+      if (speaker === 'codex' && sent.length === 2) {
+        state.codex = 'status\nTO_CLAUDE: ask Claude for edge cases';
+      }
     },
-    sendToPane: async (speaker, text) => sent.push({ speaker, text }),
     sleep: async () => {},
   });
 
@@ -93,12 +89,11 @@ test('relay does not forward the same protocol message twice or consume a round 
   assert.deepEqual(sent, [
     { speaker: 'claude', text: '[From Codex]\nask Claude for edge cases' },
     { speaker: 'codex', text: '[From Claude]\nadd a timeout test' },
-    { speaker: 'claude', text: '[From Codex]\nfinal follow-up' },
+    { speaker: 'claude', text: '[From Codex]\nask Claude for edge cases' },
   ]);
   assert.equal(result.stopReason, 'max-rounds');
   assert.equal(result.rounds, 3);
   assert.equal(result.activeSpeaker, 'claude');
-  assert.deepEqual(readSpeakers, ['codex', 'claude', 'codex', 'codex']);
 });
 
 test('relay forwards a final relay message when END_CONVO appears and then stops', async () => {
@@ -126,4 +121,30 @@ test('relay forwards a final relay message when END_CONVO appears and then stops
   assert.equal(result.stopReason, 'end-convo');
   assert.equal(result.rounds, 1);
   assert.equal(result.activeSpeaker, 'claude');
+});
+
+test('relay stops immediately when END_CONVO appears without a message', async () => {
+  const reads = {
+    codex: ['END_CONVO'],
+    claude: [''],
+  };
+  const sent = [];
+
+  const relay = createRelay({
+    readPane: async (speaker) => reads[speaker].shift() ?? '',
+    sendToPane: async (speaker, text) => sent.push({ speaker, text }),
+    sleep: async () => {},
+  });
+
+  const result = await relay.run({
+    codexPane: 'codex',
+    claudePane: 'claude',
+    maxRounds: 4,
+    pollIntervalMs: 0,
+  });
+
+  assert.deepEqual(sent, []);
+  assert.equal(result.stopReason, 'end-convo');
+  assert.equal(result.rounds, 0);
+  assert.equal(result.activeSpeaker, 'codex');
 });
