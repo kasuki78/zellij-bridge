@@ -45,8 +45,8 @@ test('parseArgv parses relay command with defaults and options', () => {
     args: {
       codexPane: 'terminal_1',
       claudePane: 'terminal_2',
-      maxRounds: 6,
-      pollIntervalMs: 500,
+      maxRounds: null,
+      pollIntervalMs: null,
     },
     options: { json: false, session: null },
   });
@@ -124,6 +124,14 @@ test('parseArgv rejects invalid relay numeric options and missing pane flags', (
     /--max-rounds must be a positive integer/
   );
   assert.throws(
+    () => parseArgv(['relay', '--codex-pane', 'codex', '--claude-pane', 'claude', '--max-rounds', '3.5']),
+    /--max-rounds must be a positive integer/
+  );
+  assert.throws(
+    () => parseArgv(['relay', '--codex-pane', 'codex', '--claude-pane', 'claude', '--max-rounds', '10ms']),
+    /--max-rounds must be a positive integer/
+  );
+  assert.throws(
     () =>
       parseArgv([
         'relay',
@@ -135,6 +143,60 @@ test('parseArgv rejects invalid relay numeric options and missing pane flags', (
         '-1',
       ]),
     /--poll-interval-ms must be a non-negative integer/
+  );
+  assert.throws(
+    () =>
+      parseArgv([
+        'relay',
+        '--codex-pane',
+        'codex',
+        '--claude-pane',
+        'claude',
+        '--poll-interval-ms',
+        '3.5',
+      ]),
+    /--poll-interval-ms must be a non-negative integer/
+  );
+  assert.throws(
+    () =>
+      parseArgv([
+        'relay',
+        '--codex-pane',
+        'codex',
+        '--claude-pane',
+        'claude',
+        '--poll-interval-ms',
+        '10ms',
+      ]),
+    /--poll-interval-ms must be a non-negative integer/
+  );
+  assert.throws(
+    () =>
+      parseArgv([
+        'relay',
+        '--codex-pane',
+        'codex',
+        '--claude-pane',
+        'claude',
+        '--max-rounds',
+        '--poll-interval-ms',
+        '5',
+      ]),
+    /relay requires a value after --max-rounds/
+  );
+  assert.throws(
+    () =>
+      parseArgv([
+        'relay',
+        '--codex-pane',
+        'codex',
+        '--claude-pane',
+        'claude',
+        '--poll-interval-ms',
+        '--max-rounds',
+        '5',
+      ]),
+    /relay requires a value after --poll-interval-ms/
   );
   assert.throws(() => parseArgv(['relay', '--claude-pane', 'claude']), /relay requires --codex-pane <pane-target>/);
   assert.throws(() => parseArgv(['relay', '--codex-pane', 'codex']), /relay requires --claude-pane <pane-target>/);

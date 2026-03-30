@@ -42,6 +42,11 @@ zellij-bridge relay \
   --poll-interval-ms 500
 ```
 
+Relay defaults:
+
+- `--max-rounds 6`
+- `--poll-interval-ms 500`
+
 ## Guard Model
 
 `send`, `send-line`, and `enter` require the target pane to be read first.
@@ -73,7 +78,6 @@ Global options:
 
 - `--session <name>` to target a specific Zellij session
 - `--json` to emit stable JSON responses for automation
-- `relay` defaults to `--max-rounds 6` and `--poll-interval-ms 500`
 
 `wait-output` options:
 
