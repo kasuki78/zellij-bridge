@@ -58,6 +58,23 @@ test('parseRelayOutput detects END_CONVO without a message', () => {
   assert.deepEqual(result, { stop: true, message: null });
 });
 
+test('parseRelayOutput preserves a final relay message when END_CONVO is present', () => {
+  const result = parseRelayOutput({
+    speaker: 'codex',
+    output: 'TO_CLAUDE: final summary\nEND_CONVO\n',
+  });
+
+  assert.deepEqual(result, {
+    stop: true,
+    message: {
+      speaker: 'codex',
+      target: RELAY_TARGETS.claude,
+      body: 'final summary',
+      dedupeKey: 'codex:TO_CLAUDE: final summary',
+    },
+  });
+});
+
 test('parseRelayOutput returns the newest relay marker in the output', () => {
   const result = parseRelayOutput({
     speaker: 'codex',
@@ -77,4 +94,57 @@ test('parseRelayOutput returns the newest relay marker in the output', () => {
       dedupeKey: 'codex:TO_CLAUDE: newest request',
     },
   });
+});
+
+test('parseRelayOutput ignores opposite-speaker markers', () => {
+  const result = parseRelayOutput({
+    speaker: 'codex',
+    output: [
+      'TO_CODEX: do not use this marker',
+      'intermediate text',
+      'TO_CLAUDE: use this marker',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(result, {
+    stop: false,
+    message: {
+      speaker: 'codex',
+      target: RELAY_TARGETS.claude,
+      body: 'use this marker',
+      dedupeKey: 'codex:TO_CLAUDE: use this marker',
+    },
+  });
+});
+
+test('parseRelayOutput skips empty marker lines in favor of an older valid marker', () => {
+  const result = parseRelayOutput({
+    speaker: 'codex',
+    output: [
+      'TO_CLAUDE: older valid marker',
+      'TO_CLAUDE:',
+      'END_CONVO',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(result, {
+    stop: true,
+    message: {
+      speaker: 'codex',
+      target: RELAY_TARGETS.claude,
+      body: 'older valid marker',
+      dedupeKey: 'codex:TO_CLAUDE: older valid marker',
+    },
+  });
+});
+
+test('parseRelayOutput rejects an unknown speaker with a stable error message', async () => {
+  assert.throws(
+    () =>
+      parseRelayOutput({
+        speaker: 'unknown',
+        output: 'TO_CLAUDE: ignored',
+      }),
+    /unknown relay speaker: unknown/
+  );
 });
