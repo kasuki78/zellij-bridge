@@ -1,0 +1,82 @@
+# zellij-bridge
+
+Agent-friendly CLI for controlling Zellij panes with stable pane-target resolution, guarded input, and output synchronization.
+
+## Current Features
+
+- `list` to inspect panes in the current or named session
+- `resolve` to map a pane target to a concrete pane id
+- `read` to dump scrollback and mark a pane as "read"
+- `send` to write text to a pane after a required read
+- `send-line` to write text and press Enter
+- `enter` to send Enter to a pane
+- `run` to open a named Zellij pane and start a command
+- `wait-output` to block until pane output matches `--contains` or `--regex`
+
+## Pane Targets
+
+A `<pane-target>` can be:
+
+- a concrete pane id such as `terminal_7` or `plugin_2`
+- a bare integer like `7` which resolves to `terminal_7`
+- a pane name such as `logs` or `server`
+
+If a pane name matches multiple panes, the command fails with an ambiguity error instead of guessing.
+
+## Guard Model
+
+`send`, `send-line`, and `enter` require the target pane to be read first.
+
+Typical flow:
+
+```bash
+zellij-bridge read server
+zellij-bridge send-line server -- "pnpm dev"
+zellij-bridge wait-output server --contains "ready" --attempts 40 --interval-ms 250
+```
+
+## Commands
+
+```bash
+zellij-bridge list
+zellij-bridge resolve <pane-target>
+zellij-bridge wait-output <pane-target> --contains <text>
+zellij-bridge wait-output <pane-target> --regex <pattern>
+zellij-bridge read <pane-target>
+zellij-bridge send <pane-target> -- <text>
+zellij-bridge send-line <pane-target> -- <text>
+zellij-bridge enter <pane-target>
+zellij-bridge run [--name <name>] -- <command...>
+```
+
+Global options:
+
+- `--session <name>` to target a specific Zellij session
+- `--json` to emit stable JSON responses for automation
+
+`wait-output` options:
+
+- `--contains <text>` exact substring match
+- `--regex <pattern>` regular expression match
+- `--attempts <n>` maximum poll attempts
+- `--interval-ms <n>` delay between poll attempts in milliseconds
+
+## Development
+
+Run tests:
+
+```bash
+npm test
+```
+
+Link locally as a global command:
+
+```bash
+npm link
+```
+
+Then use:
+
+```bash
+zellij-bridge help
+```

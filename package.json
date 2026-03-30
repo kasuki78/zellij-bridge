@@ -1,0 +1,31 @@
+{
+  "name": "zellij-bridge",
+  "version": "0.1.0",
+  "description": "Agent-friendly CLI bridge for controlling Zellij panes with guards, target resolution, and wait-output synchronization.",
+  "bin": {
+    "zellij-bridge": "./bin/zellij-bridge"
+  },
+  "type": "commonjs",
+  "main": "lib/zellij-bridge/cli.js",
+  "scripts": {
+    "test": "node --test test/zellij-bridge/*.test.js"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "test/",
+    "README.md"
+  ],
+  "keywords": [
+    "zellij",
+    "terminal",
+    "multiplexer",
+    "cli",
+    "agent"
+  ],
+  "author": "",
+  "license": "ISC",
+  "engines": {
+    "node": ">=20"
+  }
+}

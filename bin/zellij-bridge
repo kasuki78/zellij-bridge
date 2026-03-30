@@ -1,0 +1,19 @@
+#!/usr/bin/env node
+
+const { serializeError } = require('../lib/zellij-bridge/errors');
+const { runCli } = require('../lib/zellij-bridge/cli');
+
+async function main() {
+  const wantsJson = process.argv.slice(2).includes('--json');
+  try {
+    const output = await runCli(process.argv.slice(2));
+    if (output) {
+      process.stdout.write(output.endsWith('\n') ? output : `${output}\n`);
+    }
+  } catch (error) {
+    process.stderr.write(serializeError(error, wantsJson));
+    process.exitCode = 1;
+  }
+}
+
+main();
