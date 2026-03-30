@@ -58,7 +58,28 @@ test('parseRelayOutput detects END_CONVO without a message', () => {
   assert.deepEqual(result, { stop: true, message: null });
 });
 
-test('parseRelayOutput preserves a final relay message when END_CONVO is present', () => {
+test('parseRelayOutput preserves a relay message when END_CONVO is older', () => {
+  const result = parseRelayOutput({
+    speaker: 'codex',
+    output: [
+      'END_CONVO',
+      'status update',
+      'TO_CLAUDE: newer summary',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(result, {
+    stop: false,
+    message: {
+      speaker: 'codex',
+      target: RELAY_TARGETS.claude,
+      body: 'newer summary',
+      dedupeKey: 'codex:TO_CLAUDE: newer summary',
+    },
+  });
+});
+
+test('parseRelayOutput preserves a final relay message when END_CONVO is newer', () => {
   const result = parseRelayOutput({
     speaker: 'codex',
     output: 'TO_CLAUDE: final summary\nEND_CONVO\n',
